@@ -1,0 +1,20 @@
+image_width: 1920
+image_height: 1080
+camera_name: HD USB Camera
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1404.626467, 0.000000, 1030.650778, 0.000000, 1399.849407, 501.785035, 0.000000, 0.000000, 1.000000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.467578, 0.253653, 0.000090, -0.000989, -0.073698]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.000000, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000, 0.000000, 1.000000]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [566.208614, 0.000000, 1382.802362, 0.000000, 0.000000, 531.375033, 347.708103, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]

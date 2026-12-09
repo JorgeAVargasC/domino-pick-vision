@@ -1,0 +1,4 @@
+opencv-contrib-python
+numpy
+roslibpy
+cv2-enumerate-cameras
