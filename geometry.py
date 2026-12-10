@@ -108,10 +108,10 @@ def locate_table(frame: np.ndarray) -> TableView:
     return TableView(H, cam[:2], float(-cam[2]), error, used)
 
 
-def warp_zone(frame: np.ndarray, view: TableView, zone_robot) -> np.ndarray:
+def warp_zone(frame: np.ndarray, view: TableView, zone_robot, k: float | None = None) -> np.ndarray:
     """Top-down view of a zone: pixel (u, v) = table (x0 + u / k, y0 + v / k)."""
     x0, y0, x1, y1 = zone_table(zone_robot)
-    k = config.WARP_PX_PER_MM
+    k = k or config.WARP_PX_PER_MM
     w, h = round((x1 - x0) * k), round((y1 - y0) * k)
     u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
     mm = np.c_[x0 + u.ravel() / k, y0 + v.ravel() / k].reshape(-1, 1, 2)

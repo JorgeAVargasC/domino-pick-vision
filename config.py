@@ -36,7 +36,7 @@ DOMINO_SIZE_MM = (24.1, 48.5)            # (short, long)
 DOMINO_THICKNESS_MM = 9.0
 
 # Zones in the robot frame (mm): (x_min, y_min, x_max, y_max). Tiles are only looked for here.
-POOL_ZONE_ROBOT_MM = (-510.0, 75.0, 0.0, 290.0)      # loose tiles, standing vertical
+POOL_ZONE_ROBOT_MM = (-480.0, 90.0, -30.0, 290.0)     # loose tiles, standing vertical
 GAME_ZONE_ROBOT_MM = (-550.0, 290.0, 100.0, 380.0)  # the game row, tiles lying horizontal (y > 380 reaches the ArUco papers)
 PLACE_GAP_MM = 10.0              # gap between the end tile and the new one (adjust on the robot)
 # Farther to the right of the camera (more negative robot x) the robot lands less precisely:
@@ -44,7 +44,17 @@ PLACE_GAP_MM = 10.0              # gap between the end tile and the new one (adj
 PLACE_GAP_FROM_X_MM = -200.0
 PLACE_GAP_GROWTH_MM = 0.0      # 0 after the 2026-12-10 recalibration; raise if needed again
 GAME_START_ROBOT_MM = (-160.0, 320.0)  # first tile when the row is empty: middle of the reachable span
+# Distance from the robot base axis (mm) where it can grab and place with the tool down.
+# Pool tiles outside are skipped (the next closest one with N is used); the same for places.
+REACH_MIN_MM = 220.0
+REACH_MAX_MM = 520.0
 WARP_PX_PER_MM = 3.0                     # resolution of the top-down view of the pool
+
+# --- Gripper (RG2): how much it can open without touching the neighbours ---
+GRIPPER_OPEN_MM = 100.0          # fully open (RG2 maximum)
+FINGER_PAD_MM = (10.0, 25.0)     # footprint of one fingertip: (along the closing direction, across)
+GRIP_MARGIN_MM = 2.0             # extra free space wanted around the tile and each finger pad
+CLEARANCE_PX_PER_MM = 1.5        # resolution of the view used to look for neighbours
 
 # --- ROS (rosbridge) ---
 ROSBRIDGE_PORT = 9090

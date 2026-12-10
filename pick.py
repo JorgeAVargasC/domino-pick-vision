@@ -12,6 +12,7 @@ import numpy as np
 
 import config
 import geometry
+import gripper
 import tiles
 
 
@@ -29,6 +30,16 @@ def _robot_pose(center_table, direction_table) -> dict:
     return {"x": round(x / 1000, 4), "y": round(y / 1000, 4), "yaw": round(yaw, 4)}
 
 
+def _reachable(distance_mm: float) -> bool:
+    return config.REACH_MIN_MM <= distance_mm <= config.REACH_MAX_MM
+
+
+def _place_next_to(end: np.ndarray, outward: np.ndarray, min_gap_mm: float) -> np.ndarray:
+    """Center of the new tile next to the end tile `end` (table mm), along `outward`."""
+    gap = max(place_gap_mm(geometry.table_to_robot(end)[0]), min_gap_mm)
+    return end + outward * (config.DOMINO_SIZE_MM[1] + gap)
+
+
 def place_gap_mm(x_robot_mm: float) -> float:
     """Gap left between the end tile and the new one: larger to the right of the camera."""
     beyond = max(0.0, config.PLACE_GAP_FROM_X_MM - x_robot_mm)   # mm past the start, to the right
@@ -41,7 +52,7 @@ def find_pick(frame: np.ndarray, n: int, debug: dict | None = None) -> dict:
     1. Game row: is n on the outer half of the leftmost or rightmost tile? If both, the
        place closest to the robot wins. If neither, nothing is grabbed. If the row is empty,
        the tile goes to GAME_START_ROBOT_MM (side "center"), lying along the row.
-    2. Pool: the tile with n closest to the robot.
+    2. Pool: the tile with n closest to the robot, among those it can reach (REACH_*_MM).
     yaw in pick and place = direction of the half with n (now, and where it must end up).
     If `debug` is a dict, it gets the views and the tiles (for drawing).
     """
@@ -82,14 +93,17 @@ def find_pick(frame: np.ndarray, n: int, debug: dict | None = None) -> dict:
                 continue
             axis = np.float64(tile.axis)                   # table direction, left -> right
             end = np.float64(game_center(tile))
-            step = config.DOMINO_SIZE_MM[1] + place_gap_mm(geometry.table_to_robot(end)[0])
-            place_table = end + sign * axis * step
+            place_table = _place_next_to(end, sign * axis, 0.0)
             x, y = geometry.table_to_robot(place_table)
-            options.append((math.hypot(x, y), side, place_table, -sign * axis))
+            options.append((math.hypot(x, y), side, place_table, -sign * axis, end))
         if not options:
             return _answer(n, f"Number {n} not found at the ends of the game",
                            aruco_error_mm=error)
-        _, side, place_table, n_dir_place = min(options, key=lambda o: o[0])  # closest to robot
+        options = [o for o in options if _reachable(o[0])]
+        if not options:
+            return _answer(n, f"Number {n} is at an end of the game the robot cannot reach",
+                           aruco_error_mm=error)
+        _, side, place_table, n_dir_place, end = min(options, key=lambda o: o[0])  # closest
     if debug is not None:
         debug["place_table"] = place_table
 
@@ -100,19 +114,45 @@ def find_pick(frame: np.ndarray, n: int, debug: dict | None = None) -> dict:
             center = geometry.zone_px_to_table(tile.center_px, view, config.POOL_ZONE_ROBOT_MM)
             x, y = geometry.table_to_robot(center)
             candidates.append((math.hypot(x, y), center, tile))
+    if candidates and not any(_reachable(c[0]) for c in candidates):
+        return _answer(n, f"The tiles with number {n} in the pool are out of the robot's reach",
+                       side=side, aruco_error_mm=error)
+    candidates = [c for c in candidates if _reachable(c[0])]
     if not candidates:
         place = None if start else _robot_pose(place_table, n_dir_place)
         return _answer(n, f"No tile with number {n} in the pool", side=side, place=place,
                        aruco_error_mm=error)
-    _, center, tile = min(candidates, key=lambda c: c[0])
+    # closest tile with room for the gripper (across preferred, along if not)
+    room = gripper.Clearance(frame, view)
+    chosen = None
+    x0, y0, _, _ = geometry.zone_table(config.POOL_ZONE_ROBOT_MM)
+    k = config.WARP_PX_PER_MM
+    for _, center, tile in sorted(candidates, key=lambda c: c[0]):
+        # on the table plane, like the clearance view (no tile-height correction)
+        box_table = np.float64(tile.box) / k + [x0, y0]
+        flat_center = np.float64(tile.center_px) / k + [x0, y0]
+        grasps = room.grasps(flat_center, np.float64(tile.axis), box_table)
+        if grasps:
+            chosen = (center, tile, grasps[0])
+            break
+    if chosen is None:
+        return _answer(n, f"No tile with number {n} in the pool has room for the gripper",
+                       side=side, aruco_error_mm=error)
+    center, tile, grasp = chosen
     axis = np.float64(tile.axis)                           # table direction, top -> bottom
     n_dir_pick = -axis if tile.values[0] == n else axis    # half A (top) has n -> points up
-    pick = _robot_pose(center, n_dir_pick)
+    pick = {**_robot_pose(center, n_dir_pick), "grasp": grasp.kind, "open_mm": grasp.open_mm}
     if start:  # either way along the row: the one that turns the wrist least
         poses = [_robot_pose(place_table, d) for d in ((1.0, 0.0), (-1.0, 0.0))]
         place = min(poses, key=lambda p: abs(math.remainder(p["yaw"] - pick["yaw"], math.tau)))
     else:
+        if grasp.kind == "along":  # a finger goes between the new tile and the end of the row
+            place_table = _place_next_to(end, -n_dir_place, config.FINGER_PAD_MM[0] + 3.0)
         place = _robot_pose(place_table, n_dir_place)
+    short_mm, long_mm = config.DOMINO_SIZE_MM
+    held = short_mm if grasp.kind == "across" else long_mm
+    # across: the fingers open away from the row, there is room; along: open just a little
+    place["release_mm"] = float(round(min(grasp.open_mm, held + (16.0 if grasp.kind == "across" else 4.0)), 1))
     if debug is not None:
         debug["chosen"] = tile
 
