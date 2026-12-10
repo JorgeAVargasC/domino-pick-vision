@@ -59,9 +59,9 @@ def table_angle_to_robot(angle_rad: float) -> float:
     return float(np.arctan2(np.sin(angle_rad), -np.cos(angle_rad)))
 
 
-def pool_zone_table() -> tuple[float, float, float, float]:
-    """config.POOL_ZONE_ROBOT_MM converted to the table frame: (x0, y0, x1, y1)."""
-    x_min, y_min, x_max, y_max = config.POOL_ZONE_ROBOT_MM
+def zone_table(zone_robot) -> tuple[float, float, float, float]:
+    """A zone (x_min, y_min, x_max, y_max) in the robot frame -> (x0, y0, x1, y1) in the table."""
+    x_min, y_min, x_max, y_max = zone_robot
     return -x_max, y_min, -x_min, y_max
 
 
@@ -108,9 +108,9 @@ def locate_table(frame: np.ndarray) -> TableView:
     return TableView(H, cam[:2], float(-cam[2]), error, used)
 
 
-def warp_pool(frame: np.ndarray, view: TableView) -> np.ndarray:
-    """Top-down view of the pool zone: pixel (u, v) = table (x0 + u / k, y0 + v / k)."""
-    x0, y0, x1, y1 = pool_zone_table()
+def warp_zone(frame: np.ndarray, view: TableView, zone_robot) -> np.ndarray:
+    """Top-down view of a zone: pixel (u, v) = table (x0 + u / k, y0 + v / k)."""
+    x0, y0, x1, y1 = zone_table(zone_robot)
     k = config.WARP_PX_PER_MM
     w, h = round((x1 - x0) * k), round((y1 - y0) * k)
     u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
@@ -123,13 +123,13 @@ def warp_pool(frame: np.ndarray, view: TableView) -> np.ndarray:
     return cv2.remap(frame, maps[..., 0], maps[..., 1], cv2.INTER_LINEAR)
 
 
-def pool_px_to_table(pt, view: TableView) -> tuple[float, float]:
-    """Pixel of warp_pool (top face of a tile) -> table mm of the tile center.
+def zone_px_to_table(pt, view: TableView, zone_robot) -> tuple[float, float]:
+    """Pixel of warp_zone (top face of a tile) -> table mm of the tile center.
 
     The warp is on the table plane; the top face is DOMINO_THICKNESS_MM higher, so it
     appears pushed away from the point below the camera. This undoes that shift.
     """
-    x0, y0, _, _ = pool_zone_table()
+    x0, y0, _, _ = zone_table(zone_robot)
     k = config.WARP_PX_PER_MM
     p = np.float64([x0 + pt[0] / k, y0 + pt[1] / k])
     scale = 1.0 - config.DOMINO_THICKNESS_MM / view.camera_height
